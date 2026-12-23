@@ -71,6 +71,41 @@ def need(*roles):
 COMMON = ["name", "id", "department", "contact", "email", "gender"]
 EXTRA = ["year", "semester", "father_name", "father_contact", "mother_name", "mother_contact"]
 
+
+def normalize_text(value):
+    """Normalize user-entered values for safe, case-insensitive comparisons."""
+    return re.sub(r"\\s+", " ", str(value or "").strip()).casefold()
+
+
+def normalize_department(value):
+    value = normalize_text(value)
+    aliases = {
+        "information technology": "it",
+        "computer science": "cse",
+        "computer science and engineering": "cse",
+        "electronics and communication": "ece",
+        "electronics and communication engineering": "ece",
+        "electrical engineering": "ee",
+        "mechanical engineering": "me",
+        "civil engineering": "ce",
+    }
+    return aliases.get(value, value)
+
+
+def normalize_academic_number(value):
+    """Treat 'Year 1', '1st Year', and '1' as the same academic year/semester."""
+    value = normalize_text(value)
+    match = re.search(r"\\d+", value)
+    return str(int(match.group())) if match else value
+
+
+def same_department(student_department, teacher_department):
+    return normalize_department(student_department) == normalize_department(teacher_department)
+
+
+def same_academic_value(student_value, selected_value):
+    return normalize_academic_number(student_value) == normalize_academic_number(selected_value)
+
 @app.route("/")
 def home():
     return redirect(url_for("dashboard" if me() else "login"))
@@ -184,10 +219,28 @@ def dashboard():
         ctx["marks"] = [m for m in marks if m["roll"] == user["id"]]
         ctx["finals"] = [(ck, r) for ck, rows in results(marks).items() for r in rows if r["roll"] == user["id"]]
     elif role == "teacher":
-        a = {k: request.args.get(k, "") for k in ("year", "semester")}
-        ctx.update(sel=a, students=sorted([s for s in load("students") if s["department"] == user["department"]
-                   and s["year"] == a["year"] and s["semester"] == a["semester"]], key=lambda s: s["id"]),
-                   marks=[m for m in marks if m["teacher_id"] == user["id"] and q in m["roll"].lower()])
+        a = {k: request.args.get(k, "").strip() for k in ("year", "semester")}
+        all_students = load("students")
+
+        # Match harmless formatting differences: IT / Information Technology,
+        # Year 1 / 1st Year / 1, and Semester 1 / 1st Semester / 1.
+        teacher_students = [
+            s for s in all_students
+            if same_department(s.get("department"), user.get("department"))
+            and same_academic_value(s.get("year"), a["year"])
+            and same_academic_value(s.get("semester"), a["semester"])
+        ]
+
+        ctx.update(
+            sel=a,
+            students=sorted(teacher_students, key=lambda s: str(s.get("id", "")).lower()),
+            marks=[
+                m for m in marks
+                if m.get("teacher_id") == user["id"]
+                and q in str(m.get("roll", "")).lower()
+            ],
+            matching_student_count=len(teacher_students)
+        )
     else:
         hit = lambda u: q in u["id"].lower() or q in u["name"].lower()
         ctx.update(students=[u for u in load("students") if hit(u)], teachers=[u for u in load("teachers") if hit(u)],
@@ -225,7 +278,11 @@ def upload():
             roll = s["id"]
             file, raw = request.files.get(f"file_{roll}"), f.get(f"marks_{roll}", "").strip()
             if not (file and file.filename) and not raw: continue
-            if (s["department"], s["year"], s["semester"]) != (t["department"], common["year"], common["semester"]):
+            if not (
+                same_department(s.get("department"), t.get("department"))
+                and same_academic_value(s.get("year"), common["year"])
+                and same_academic_value(s.get("semester"), common["semester"])
+            ):
                 abort(403)
             try:
                 got = float(raw)
