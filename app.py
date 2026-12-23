@@ -14,8 +14,9 @@ from views import TEMPLATES
 INSTITUTE = os.getenv("INSTITUTE", "Your College Name")
 DEPTS = ["CSE", "IT", "ECE", "EE", "ME", "CE"]
 GRADES = [(90, "O", 10), (80, "E", 9), (70, "A", 8), (60, "B", 7), (50, "C", 6), (40, "D", 5), (0, "F", 0)]  # min %, grade, point
-ROOT = Path(__file__).parent / "storage"
-ROOT.mkdir(exist_ok=True)
+# Vercel only allows writes under /tmp, and data there is temporary (demo use only).
+ROOT = Path(os.getenv("STORAGE_DIR") or ("/tmp/storage" if os.getenv("VERCEL") else Path(__file__).parent / "storage"))
+ROOT.mkdir(parents=True, exist_ok=True)
 LOCK = threading.RLock()
 
 def load(name):
@@ -38,7 +39,7 @@ if not key.exists():
     key.write_text(secrets.token_hex(32))
 app = Flask(__name__)
 app.jinja_loader = DictLoader(TEMPLATES)
-app.config.update(SECRET_KEY=key.read_text(), MAX_CONTENT_LENGTH=50 * 1024 * 1024,
+app.config.update(SECRET_KEY=os.getenv("SECRET_KEY") or key.read_text(), MAX_CONTENT_LENGTH=50 * 1024 * 1024,
                   SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=os.getenv("HTTPS") == "1")
 
 def csrf():
