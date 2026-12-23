@@ -98,7 +98,7 @@ def register(role):
             if err:
                 flash(err)
             else:
-                u.update(password=hashpw(pw), active=role == "student")
+                u.update(password=hashpw(pw), active=True)
                 save(role + "s", users + [u])
                 audit(f"registered {role} {u['id']}")
                 flash("Registered. You can log in." if u["active"] else "Registered. An admin must activate your account.")
